@@ -1,0 +1,355 @@
+\documentclass[11pt]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{amsmath}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage[hidelinks]{hyperref}
+\usepackage{url}
+\usepackage{microtype}
+\emergencystretch=1.5em
+
+\lstset{basicstyle=\ttfamily\small, columns=fullflexible, breaklines=true, frame=single, framerule=0.3pt, xleftmargin=4pt, xrightmargin=4pt}
+\newcolumntype{L}{>{\raggedright\arraybackslash}X}
+\newcommand{\PENDING}[1]{\textcolor{red}{[#1]}}
+
+\title{An Agent-Native Compliance Database:\\Verifiable Records, Erasure and Oversight for AI Agents\\under the EU AI Act, DORA and GDPR}
+\author{Mir Arshad Ali Talpur\\ ZIZKA AI S.L., M\'alaga, Spain\\ \texttt{founder@zizka.ai}}
+\date{December 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Organisations that run AI agents in regulated work must keep automatic records of what the agents did (EU AI Act Art.~12), protect those records against tampering and deletion (DORA and its technical standards), erase personal data on request (GDPR Art.~17), keep people in control of the agents (AI Act Art.~14), and report incidents on fixed clocks (AI Act Art.~73, DORA Art.~19, GDPR Art.~33). Earlier work showed how one record can be tamper-evident and still honour erasure~\cite{paper1}. This paper evaluates every core feature of ZizkaDB, an agent-native compliance database, against those obligations, with eleven experiments run on the released software. Of 17 classes of change by a database writer, the server's own check caught 7, the offline verifier 9, and the offline verifier given an export the auditor kept 15, including history rebuilt end to end, restored backups and erasure receipts removed or altered; we state the two attacks no check can catch and why. An erasure removed a person from rows, indexes, vectors, caches, logs and later exports, while their bytes stayed in the database files until \texttt{VACUUM FULL}, in the write-ahead log and in earlier backups; we quantify each. Causal chains and past states were rebuilt exactly in all 600 and 347 sampled cases. A suspended agent started no further action in 50 trials and stopped within 5\,ms at the median; access ended within 8\,ms of an identity provider's deprovisioning call, with no request served after it. Behavior change checks raised no false alarm in 20 runs without change. The experiments also found defects: two fixed before publication (an incident clock that was late for DORA final reports in 8.2\% of cases, and a verifier that could not see an event hidden as erased) and one open (keyword search on hyphenated identifiers and very broad terms). All scripts and raw results are open source.
+\end{abstract}
+
+\section{Introduction}
+
+A record of what an AI agent did is only useful to a regulator, an auditor or a court if three things hold: it says what happened and why, it is the record that was written, and it does not keep personal data that the law required to be erased. European law now turns these into obligations for anyone who deploys agents in credit, insurance, employment or other high-risk uses, and for every financial entity that runs them.
+
+The obligations reach further than logging. The AI Act asks that people can oversee a high-risk system and stop it (Art.~14(4)(e)), that deployers suspend it when it presents a risk (Art.~26(5)), that serious incidents are reported within two, ten or fifteen days (Art.~73). DORA asks financial entities to manage and report major ICT incidents on clocks measured in hours (Art.~17, 19), and to control access to their systems (Art.~9(4)(c)). GDPR asks for erasure, for human intervention in automated decisions (Art.~22(3)) and for breach notification within 72 hours (Art.~33).
+
+ZizkaDB~\cite{zizkadb} is an open-source database built for these records: every agent step is an event linked to its cause, sealed by a checksum and appended to a per-agent hash chain, with controls around that record (oversight, suspension, incidents, legal hold, erasure). A first paper~\cite{paper1} described the record model and validated tamper detection through the server's own check. This paper evaluates the whole system against the obligations, and does so from the point of view of the people who will rely on it: an auditor who trusts nobody, a data protection officer who must show that an erasure is complete, a risk officer who must know an agent stops when told.
+
+Our contributions:
+\begin{itemize}
+  \item A mapping from the provisions of the three laws to testable technical requirements, and from each requirement to the feature and the experiment that tests it (Sections~\ref{sec:req} and~\ref{sec:map}).
+  \item Eleven experiments on the released software (Section~\ref{sec:exp}), covering tampering by a database writer, completeness of erasure across every storage layer, independent verification, causal and state reconstruction, oversight and suspension, incident clocks, access revocation, behavior change detection, cost, and a comparison with two other ways of keeping agent records.
+  \item An open account of what the system does not do (Section~\ref{sec:limits}), including two attacks no check can catch and the places where an erased person's data remains for a time.
+  \item Two defects the experiments found, and their fixes (Section~\ref{sec:defects}).
+\end{itemize}
+
+We say throughout that the system \emph{supports} an obligation. Whether an organisation meets one depends on its system's classification, its processes and legal judgement, which no database provides.
+
+\section{From obligations to requirements}
+\label{sec:req}
+
+\begin{table}[t]
+\centering\small
+\begin{tabularx}{\linewidth}{@{}p{3.1cm}LL@{}}
+\toprule
+Provision & What it asks & Testable requirement \\
+\midrule
+AI Act Art.~12(1)--(2) & Automatic recording of events; logs that identify risk situations and support monitoring & \textbf{R1} every step recorded with its cause; \textbf{R2} the path to a decision and the state at a past time can be rebuilt exactly \\
+AI Act Art.~19, 26(6); DORA RTS 2024/1774 Art.~12 & Keep logs; protect them against tampering, deletion and unauthorised access & \textbf{R3} changes by someone with storage access are detected, by a third party who does not trust the operator \\
+GDPR Art.~17, 5(1)(e), 5(2) & Erase on request; keep no longer than needed; be able to show it & \textbf{R4} erasure removes the data from every layer, or states where and for how long it remains; it leaves verifiable evidence \\
+AI Act Art.~14(4), 26(5); GDPR Art.~22(3) & Human oversight, the ability to stop the system, human intervention & \textbf{R5} a suspended agent starts no further action; reviews are recorded with the decision; signs of rubber-stamping are visible \\
+AI Act Art.~73; DORA Art.~19; GDPR Art.~33 & Report incidents within fixed periods & \textbf{R6} every deadline the system shows is no later than the law allows \\
+DORA Art.~9(4)(c); GDPR Art.~32 & Control access; remove it when no longer justified & \textbf{R7} access ends when the identity provider removes someone, without waiting for a session to expire \\
+AI Act Art.~72, 26(5) & Monitor the system after release; act on risks & \textbf{R8} a change in the agent's behavior is detected, with few false alarms \\
+All & Proportionate cost & \textbf{R9} the above at production rates on a commodity database \\
+\bottomrule
+\end{tabularx}
+\caption{Provisions, what they ask, and the requirements tested here.}
+\label{tab:req}
+\end{table}
+
+Table~\ref{tab:req} lists the provisions and the requirements we derive. Two are stated with care. R3 asks for detection by a \emph{third party who does not trust the operator}: a check that the server runs on its own data proves little if the server is the party being checked. R4 asks for erasure from \emph{every layer}, or an exact account of what remains: data protection authorities expect controllers to know where personal data lives, including caches, indexes and backups.
+
+\section{System}
+\label{sec:system}
+
+We summarise the parts that the experiments test; the record model is described in full in~\cite{paper1}.
+
+\paragraph{Events and causes.} Each agent step is an event with a type, a JSON payload, optional metadata (for example \texttt{subject\_id}, the person the step concerns), a session and the identifier of the event that caused it. \texttt{why()} walks causes back to the root; the impact view walks forward to everything an event led to. Both run as recursive queries in PostgreSQL. State events (\texttt{STATE\_SET}, \texttt{STATE\_DELETE}) let \texttt{at(t)} return what the agent knew at any past time.
+
+\paragraph{Integrity.} Each event carries a SHA-256 checksum over every audit field and a link $\ell_i = \mathrm{SHA256}(\ell_{i-1} \| \texttt{:} \| c_i)$ in its agent's chain. The write path records the chain head on every write. With a Time-Stamping Authority configured, the server stamps a Merkle tree of all agents' heads every hour (RFC~3161~\cite{rfc3161}); only the 32-byte root leaves the server.
+
+\paragraph{Erasure.} Erasing a person removes their events' content and leaves for each a tombstone that keeps its checksum and link, so the chain still verifies, and appends one erasure receipt per agent that commits to the tombstones it created~\cite{paper1}. Embeddings live in the event rows (pgvector) and go with them; the embedding cache is cleared for the account.
+
+\paragraph{Evidence and offline verification.} An evidence bundle holds an agent's events, tombstones, receipts and trusted timestamps with their signed tokens, from one database snapshot, optionally without content. A standalone verifier (one file, the Python standard library and \texttt{openssl}) recomputes every checksum, link, receipt and Merkle proof and the authority's signatures, and never contacts ZizkaDB. Given an earlier bundle, it checks event by event that every link it had is still there, and that every event erased since carries a receipt.
+
+\paragraph{Controls.} A suspend switch that agents check before acting (\texttt{guard()}); reviews recorded as events linked to the decision they review, with signals of automation bias; incidents with reporting clocks and a hash-chained log (managed cloud); single sign-on and SCIM provisioning (Enterprise); behavior change as counted checks between two periods.
+
+\paragraph{Editions.} Open source (AGPL-3.0) runs one agent per install with that agent's controls. The managed cloud runs many agents with the full set of controls, including incidents. Enterprise runs in the customer's network with single sign-on, SCIM, legal hold and signed audit checkpoints. Each result below names the edition it comes from.
+
+\section{Threat model}
+\label{sec:threat}
+
+The adversary has write access to the database: an administrator, an attacker with stolen credentials, or the operator itself. They can change, insert, delete and reorder rows, recompute any checksum and link, and restore an older backup. They cannot forge a Time-Stamping Authority's signature, and they do not control copies already in the auditor's hands (an earlier evidence bundle or a chain head the auditor wrote down). We consider three checks of increasing independence: the server's own check (\texttt{GET /v1/events/chain}); the offline verifier on a fresh export; and the offline verifier given an earlier export the auditor kept. The design is unkeyed by choice: no secret on the server makes the record harder to rebuild, so a keyed check would only move trust to whoever holds the key.
+
+\section{Experiments}
+\label{sec:exp}
+
+\paragraph{Setup.} ZizkaDB 1.1.0 (open source, commit \texttt{973f890}), managed cloud at commit \texttt{33134d6}, Enterprise at commit \texttt{10d3945}; PostgreSQL 16.2 with pgvector, Redis 7.4.12, Python 3.12.13; an Apple M-series laptop with 10 cores and 16\,GB of memory. Each experiment used a fresh database and the public REST API, except where stated: attacks are made in the database, as the adversary would, and the trusted-timestamp pass is run on demand with the server's own code and a local RFC~3161 authority. Every number below is in a result file produced by a script in the repository~\cite{scripts}.
+
+\subsection{E1: rewriting history with database access}
+\label{sec:e1}
+
+An agent recorded 1,000 events in causal sessions; one person was erased (131 events, tombstones and a receipt); a trusted timestamp covered the chain; 25 newer events followed. The auditor kept an export of that state. Two snapshots served as ``backups'': one before the erasure, one after the timestamp. Each of 17 attacks was applied 100 times at random positions, checked three ways, and undone. Table~\ref{tab:e1} gives the results.
+
+\begin{table}[t]
+\centering\small
+\begin{tabularx}{\linewidth}{@{}lLrrr@{}}
+\toprule
+& Attack (made directly in PostgreSQL) & Server & Offline & + kept export \\
+\midrule
+A1 & Edit an event's content & 100 & 100 & 100 \\
+A2 & Edit content, recompute its checksum & 100 & 100 & 100 \\
+A3 & Edit, recompute checksum and its own link & 100 & 100 & 100 \\
+A4 & Delete an event & 100 & 100 & 100 \\
+A5 & Swap two adjacent events & 100 & 100 & 100 \\
+A6 & Hide an event as erased, without a receipt & 0 & 0 & 100 \\
+A7 & Forge an erasure exactly as a lawful one looks & 0 & 0 & 0$^{\dagger}$ \\
+A8 & Delete the newest event, head left & 100 & 100 & 100 \\
+A9 & Delete the newest event, roll the head back & 0 & 0 & 100 \\
+A10 & Append a fabricated event with valid links & 0 & 0 & 0 \\
+A11 & Change a timestamped event, rebuild the chain after it & 100 & 100 & 100 \\
+A12 & Change a newer, unstamped event, rebuild after it & 0 & 0 & 100 \\
+A13 & Remove an erasure receipt and its references, rebuild & 0 & 100 & 100 \\
+A14 & Change an erasure's tombstone, recompute its receipt, rebuild & 0 & 100 & 100 \\
+A15 & Restore a backup taken after the timestamp & 0 & 0 & 100 \\
+A16 & Restore a backup taken before the erasure and the timestamp & 0 & 0 & 100 \\
+A17 & Replace the unstamped newest events with fabricated ones & 0 & 0 & 100 \\
+\midrule
+& Lawful activity: new events, an erasure, a timestamp (control) & pass & pass & pass \\
+\bottomrule
+\end{tabularx}
+\caption{E1: trials detected out of 100 per attack. $^{\dagger}$Listed to the auditor as an erasure since the kept export in 100 of 100 trials.}
+\label{tab:e1}
+\end{table}
+
+\paragraph{Findings.} The server's own check catches every edit, deletion and reordering a writer leaves in place (A1--A5, A8) and any rebuild of the timestamped part (A11). It does not catch a rebuild done carefully (A9, A12--A17): a writer who can rebuild the chain can rebuild what the server checks. The offline verifier adds what the trusted timestamp proves: a receipt removed or altered before the timestamp is caught (A13, A14). Given the export the auditor kept, it catches every remaining rewrite of history: an event hidden as erased (A6), a rolled-back head (A9), a rebuild of the newest events (A12, A17), and both kinds of restored backup (A15, A16; in A16 it also reports that erased events are present again). Lawful activity raised no alarm in any check.
+
+\paragraph{What no check catches.} Two attacks pass every check, and the paper states why rather than hiding them. A7 makes an erasure that looks exactly like a lawful one: the event becomes a tombstone with a correct receipt. A system that must honour erasure cannot tell a lawful one from an unwanted one by its form; it can only make it visible, and it does: the verifier listed the erasure in all 100 trials, with its time and size, for the controller to account for. A10 appends a plausible new event with valid links. No chain can tell a fabricated new record from a real one; what limits it is who can write (keys bound to one agent, the credential that wrote each event, recorded in the managed cloud) and the next trusted timestamp, after which the fabrication is fixed in the record as evidence against its author.
+
+\subsection{E2: does an erasure leave personal data anywhere?}
+\label{sec:e2}
+
+An agent recorded 1,861 events for six people with semantic search on (vectors in PostgreSQL, the embedding cache in Redis). Anna Berg's 60 events carried her name, email address and phone number and named her as \texttt{subject\_id}; one note in another customer's case mentioned her name without her identifier. Searches about her filled the query cache. Exports and a database dump were taken. She was then erased by \texttt{subject\_id} through the API (59\,ms), and every place her data could remain was searched for her markers.
+
+\begin{table}[t]
+\centering\small
+\begin{tabularx}{\linewidth}{@{}LL@{}}
+\toprule
+Where & After the erasure \\
+\midrule
+Event rows, tombstones, receipts & None of her data; 60 tombstones and one receipt \\
+Keyword and semantic search & None of her events returned \\
+Vector column (pgvector) & None of her 60 vectors present \\
+Embedding cache (Redis) & 23 entries of her texts and of searches about her before; 0 after \\
+Server and worker logs & None of her data, before or after \\
+Records of the exports themselves & None (a person is named only by a hash) \\
+Exports and evidence bundles taken after & None of her identified data \\
+Evidence bundle without content & None, before or after \\
+\midrule
+Database files on disk, after the erasure & Present (dead row versions) \\
+\quad after \texttt{VACUUM} & Present \\
+\quad after \texttt{VACUUM FULL} & Gone (only the untagged note's mention, a live row) \\
+Write-ahead log & Present until the segments are recycled \\
+Exports and a backup taken before the erasure & Present (they are copies made earlier) \\
+A note naming her in another customer's case & Present: erasure by \texttt{subject\_id} does not reach it \\
+\midrule
+Chain and receipt & Server check intact; offline check against the earlier export verified, listing the erasure of 60 events \\
+\bottomrule
+\end{tabularx}
+\caption{E2: where Anna Berg's data was found after her erasure.}
+\label{tab:e2}
+\end{table}
+
+\paragraph{Findings.} Table~\ref{tab:e2} shows that everything the system itself serves, searches, caches or logs was free of her data, and the record still verified offline. What remained was the storage underneath and copies made earlier, which is where an operator must act: PostgreSQL keeps a deleted row's bytes until the page is reused or the table rewritten, so a schedule of \texttt{VACUUM FULL} (or an online equivalent) after erasures, encryption at rest, and backup and WAL retention that match the erasure policy are part of a complete erasure. Backups are the accepted case under data protection guidance, as long as their retention is limited and a restore re-applies the erasures (the Enterprise restore does so). The untagged mention is a limit of erasure by identifier: data about a person written under someone else's identifier is not found by it, so agents should tag every event with the people it concerns, and free-text mentions should be searched before an erasure is confirmed.
+
+\subsection{E3: can an auditor check without trusting the operator?}
+
+The verifier ran in a separate, isolated interpreter (\texttt{python -I}) with every network call disabled, on bundles of 10,000, 100,000 and 1,000,000 events (Table~\ref{tab:e10}). It verified each in full: 0.17\,s, 1.9\,s and 28\,s respectively, with peak memory of 51\,MB, 325\,MB and 2.7\,GB; the verifier holds the whole bundle in memory, which a streaming version would avoid. Signatures of the trusted timestamps were checked with the authority's CA certificate; its signing time was read from the signed token, not from the bundle. The auditor needs the bundle, the authority's certificate and the verifier, which is one file they can read before they run it. In E1 this check alone and with a kept export detected what is reported in Table~\ref{tab:e1}.
+
+\subsection{E4 and E5: rebuilding causes and past states}
+
+\paragraph{E4.} 60 sessions of 5 to 40 events formed random cause trees with a known ground truth (each event caused by a random earlier event of its session, 10\% without a cause). For 300 sampled events, \texttt{why()} returned exactly the path to the root in 300 cases and the impact view exactly the events each led to in 300 cases. 45 of the 300 paths ended at an event whose type suggests it had a cause (a tool call or decision); \texttt{why()} marked these as possibly incomplete, as designed, rather than presenting a partial path as complete. On one causal path of 51 events, \texttt{why()} took 1.8\,ms at depth 1, 4.6\,ms at depth 10 and 16.6\,ms at depth 50 (medians).
+
+\paragraph{E5.} An agent recorded 400 state changes at known times. At 347 moments (on a change, one microsecond after it, one microsecond before the next, and before the first), \texttt{at(t)} returned exactly the state the ground truth folds to, and the right number of events, in 347 of 347 cases.
+
+\subsection{E6: oversight and suspension}
+
+\paragraph{Stopping.} Through the Python SDK, an agent looped ``\texttt{guard()} then act'', and an operator suspended it at a random moment, in 50 trials. No action started after the suspension was recorded in any trial; the agent stopped 5.1\,ms after the operator's request at the median (6.8\,ms at the 95th percentile, 9.7\,ms at most). The suspension and the resumption are events in the agent's chain, and the chain verified afterwards. The stop is cooperative: an agent that does not call \texttt{guard()} is not stopped, which is why the call belongs in each task's first line, and why the record keeps recording while an agent is suspended.
+
+\paragraph{Reviews and automation bias.} 40 decisions were each reviewed by a person. In a rubber-stamp group (every decision approved, 2 to 6 seconds after it was made) the oversight view raised both signals, \emph{almost all approved} (100\%) and \emph{fast reviews} (median 3.5\,s). In a careful group (47.5\% approved, a median of 11 minutes) it raised none. The signals are shown, not enforced: they tell a deployer where AI Act Art.~14(4)(b) may not be met in practice.
+
+\subsection{E7: incident reporting clocks (managed cloud)}
+
+For awareness times on every hour of 2026 and 2027 (17,568 instants, including daylight-saving changes, month ends and the dates around 29 February 2028 for the AI Act periods), with classification, initial and intermediate reports at fixed offsets, we compared each deadline the system shows with the latest moment the legal text allows, counting periods as Regulation (EEC, Euratom) No 1182/71 does (hours as elapsed time; days and months ending at the end of the last day; months by calendar date) and without its weekend extension, so the reference is strict.
+
+The AI Act Art.~73 clocks (2, 10 and 15 days), DORA's initial (4 hours after classification, at the latest 24 hours after awareness) and intermediate (72 hours) notifications, and GDPR's 72 hours were never later than the law, in any of the 17,568 cases. DORA's final report, due one month after the last intermediate report, was \emph{later} than the law in 1,440 cases (8.2\%), by up to 47 hours: the code added 30 days, which is longer than February. After the fix (Section~\ref{sec:defects}) none was late. The clocks are earlier than the law by up to 24 hours, since they count from the moment of awareness rather than the end of that day.
+
+\subsection{E8: ending access (Enterprise)}
+
+With SCIM provisioning on, a person was provisioned, given a role by a group and signed in; their session made requests in a loop while the identity provider deactivated them (\texttt{PATCH active=false}, as Entra ID sends it) or removed them from their only group, in 100 trials each. No request that started after the provider's call returned was served, in any of the 200 trials. The first refused request came 7.4\,ms (deactivation) and 8.4\,ms (group removal) after the provider's call at the median, 20.9\,ms and 23.0\,ms at most. Without SCIM, access would last until the person's next sign-in or the end of their session.
+
+\subsection{E9: detecting a change in behavior}
+
+Two days of a synthetic claims agent (400 sessions each) were imported with timestamps; a change of known kind and size was injected in the second, 20 times with different seeds. Table~\ref{tab:e9} gives the share of runs in which behavior change flagged the right check.
+
+\begin{table}[t]
+\centering\small
+\begin{tabular}{@{}lrr@{}}
+\toprule
+Change injected & Right check flagged & Anything flagged \\
+\midrule
+None & -- & 0 of 20 \\
+Error rate 2\% $\to$ 3\% & 4 of 20 & 4 of 20 \\
+Error rate 2\% $\to$ 4\% & 16 of 20 & 16 of 20 \\
+Error rate 2\% $\to$ 7\% & 20 of 20 & 20 of 20 \\
+Tool share shift of 5 points & 14 of 20 & 14 of 20 \\
+Tool share shift of 10 points & 20 of 20 & 20 of 20 \\
+Tool share shift of 20 points & 20 of 20 & 20 of 20 \\
+Session length +20\% & 5 of 20 & 9 of 20 \\
+Session length +40\% & 20 of 20 & 20 of 20 \\
+\bottomrule
+\end{tabular}
+\caption{E9: runs out of 20 in which behavior change flagged the injected change.}
+\label{tab:e9}
+\end{table}
+
+No change was flagged in any of the 20 runs without one. A 20\% longer session was flagged in 5 of 20 runs by the events-per-session check and in 9 by any check (session duration grows with it). Small changes are flagged in only some runs: a check is flagged only when the difference is both large enough to matter and at least three standard errors at that sample size, and a rise of one percentage point in 2,000 events is not. The rules and the counts behind each check are returned with it, so a reviewer can recount any result.
+
+\subsection{E10: cost}
+\label{sec:cost}
+
+\begin{table}[t]
+\centering\small
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+& 10,000 & 100,000 & 1,000,000 events \\
+\midrule
+Batch writes (events/s) & 1,311 & 1,237 & 1,000 \\
+Table and TOAST bytes per event & 476 & 481 & 482 \\
+Index bytes per event & 1,266 & 858 & 769 \\
+Integrity fields bytes per event & 138 & 138 & 138 \\
+Server check of the whole chain (s) & 0.16 & 2.3 & 91 \\
+Evidence bundle export (s, MB) & 0.16, 5.3 & 2.2, 54 & 81, 543 \\
+Offline check (s, peak MB) & 0.17, 51 & 1.9, 325 & 28, 2,689 \\
+\bottomrule
+\end{tabular}
+\caption{E10: cost by size of one agent's record (open source, one process).}
+\label{tab:e10}
+\end{table}
+
+A single event took 2.0\,ms at the median and 2.9\,ms at the 99th percentile on an empty agent, and 2.1\,ms and 7.3\,ms with a million events behind it. The integrity fields (checksum, link, sequence number) are 138 bytes per event, about 29\% of the table row and 11\% of all storage with indexes. Verification is linear in the chain: 35,000 to 60,000 events per second offline, and about 11,000 per second for the server's check at a million events. Keyword search is fast when a query is selective (7\,ms for a term found in no event at a million events) and slow when it is not: every match is ranked, and a query matching a third of the events took 5.7\,s, one matching all of them 7.4\,s. The experiment also found that a hyphenated identifier is not found by keyword search: PostgreSQL's parser indexes \texttt{C-123457} as \texttt{c} and the signed number \texttt{-123457}, the query side keeps \texttt{c} and \texttt{123457}, so the query matches every claim through \texttt{c}: it took 12\,s and returned three other claims, not the one asked for. Section~\ref{sec:defects} lists it as open. For vector search, our earlier benchmark on 200,000 OpenAI embeddings measured recall 1.0 for every filtered query, 1.2 to 10\,ms for a tenant and agent filter, and 151\,ms for the widest filter~\cite{pgvbench}.
+
+\subsection{E11: the same questions for two other ways of keeping agent records}
+
+We asked the same questions of Arize Phoenix 23.3.0, an open-source observability platform for LLM applications, self-hosted on PostgreSQL, and of a plain PostgreSQL audit table with an append-only trigger, a common do-it-yourself pattern. Both are fair comparisons for some uses and not for others: Phoenix is built for tracing and evaluation, not audit, and the audit table is what many teams build first.
+
+\begin{table}[t]
+\centering\small
+\begin{tabularx}{\linewidth}{@{}LLLL@{}}
+\toprule
+Question & ZizkaDB & Phoenix & Audit table \\
+\midrule
+A record edited in the database: reported? & Yes (E1, A1--A3) & No; the edited data is served & No; the edited row reads like any other \\
+A record deleted in the database: reported? & Yes (E1, A4) & No; it is simply missing & No; only a gap in ids \\
+Erasure through the system: a record that it happened? & Yes: tombstones and a verifiable receipt & No; the trace is gone without trace & No; and the application's own trigger must be switched off to erase \\
+Erased data in rows afterwards & None & None & None \\
+Erased data in database files after \texttt{VACUUM} & Present (E2) & Not found in this run & Present \\
+Can an auditor check without the operator? & Yes (E3) & No interface & No interface \\
+\bottomrule
+\end{tabularx}
+\caption{E11: the same tests on three systems. Leftover bytes on disk depend on how PostgreSQL reuses pages, which all three share, and are not a property of the product.}
+\label{tab:e11}
+\end{table}
+
+\section{Requirements, features and evidence}
+\label{sec:map}
+
+\begin{table}[t]
+\centering\small
+\begin{tabularx}{\linewidth}{@{}p{1.1cm}LLp{2.1cm}@{}}
+\toprule
+Req. & Feature & Evidence & Edition \\
+\midrule
+R1, R2 & Causal events, \texttt{why()}, impact, \texttt{at(t)} & E4: 600 of 600 exact; E5: 347 of 347 exact & All \\
+R3 & Checksums, hash chain, recorded head, trusted timestamps, offline verifier with kept exports & E1: 15 of 17 attack classes caught, 8 of them only by an independent check; the two others made visible or bounded; E3 & All (timestamps on by default in the managed cloud) \\
+R4 & Tombstones, receipts, cache clearing, content-free evidence & E2: none in served layers; files, WAL and earlier copies quantified & All \\
+R5 & \texttt{guard()} suspension, linked reviews, bias signals & E6: no action after suspension in 50 trials; signals right in both groups & All (one agent in open source) \\
+R6 & Incident clocks & E7: none late after the fix, in 17,568 cases per clock & Managed cloud \\
+R7 & SCIM provisioning & E8: no request served after deprovisioning in 200 trials; 7 to 8\,ms & Enterprise \\
+R8 & Behavior change checks & E9: no false alarm in 20 runs; large changes always found & All \\
+R9 & One PostgreSQL database & E10 & All \\
+\bottomrule
+\end{tabularx}
+\caption{Each requirement, the feature that supports it, the evidence, and where the feature is available.}
+\label{tab:map}
+\end{table}
+
+Table~\ref{tab:map} gathers the results. It is meant to be read by the people who have to answer for the records: for each obligation, which feature supports it, what the experiment shows, and in which edition.
+
+\section{Defects found and fixed}
+\label{sec:defects}
+
+Three experiments found defects. Two were fixed before publication and are part of the released software; the third is open.
+
+\paragraph{DORA final-report clock (E7).} The clock added 30 days for ``one month'', later than the law when the month is February. It now adds one calendar month (the month's last day when the date does not exist), and E7 finds no late deadline.
+
+\paragraph{An event hidden as erased (E1, A6).} A tombstone keeps its event's link, so turning an event into a tombstone without a receipt leaves the chain consistent, and the verifier's comparison with an earlier export only checked chain heads. It now compares event by event: every link of the earlier export must remain, and every event erased since must carry a receipt. A6 went from 0 to 100 detections.
+
+\paragraph{Open: keyword search on identifiers and broad terms (E10).} Hyphenated identifiers are split differently when indexed and when queried, so they are not found by keyword search; and a query that matches most events ranks all of them, taking seconds at a million events. Both are open at the time of writing; the likely remedies are to match identifiers as they are indexed and to bound the candidates before ranking. Until then, search by identifier is best done with the event filters of the API.
+
+\section{Limitations}
+\label{sec:limits}
+
+\begin{itemize}
+  \item \textbf{Completeness of logging.} The record shows what was sent to it. That the agent sent everything is for the integration (automatic capture of model and tool calls) and the deployer's processes.
+  \item \textbf{The newest records.} Until the next trusted timestamp, the newest events rest on the operator, unless the auditor holds a newer export. Timestamps run hourly by default in the managed cloud and on request elsewhere.
+  \item \textbf{Two attacks} (A7, A10) cannot be caught by any check of the record; they are made visible or bounded, as described in Section~\ref{sec:e1}.
+  \item \textbf{Storage underneath.} Erased data remains in database files until \texttt{VACUUM FULL}, in the write-ahead log until recycled, and in backups until they expire; operators must set these to match their erasure policy.
+  \item \textbf{Erasure by identifier} does not reach mentions of a person under another person's identifier.
+  \item \textbf{Edition differences.} The incident clocks are in the managed cloud, SCIM in Enterprise; oversight in open source covers one agent.
+  \item \textbf{Scale and setting.} Measurements are from one laptop with one API process; production figures will differ, and the 10-million-event run is left for a server.
+  \item \textbf{Comparison.} E11 covers two systems; Langfuse and commercial products were not tested, for want of a container runtime and of licences respectively.
+\end{itemize}
+
+\section{Related work}
+
+Secure audit logs on untrusted machines go back to Schneier and Kelsey~\cite{schneier1999}; Crosby and Wallach~\cite{crosby2009} and Certificate Transparency~\cite{rfc6962} made tamper-evident logs efficient and public; Haber and Stornetta~\cite{haber1991} founded digital timestamping, standardised as RFC~3161~\cite{rfc3161}. Our first paper~\cite{paper1} described the record model and its erasure. Observability platforms for LLM applications record traces for debugging and evaluation (E11); the OpenTelemetry conventions for generative AI~\cite{otelgenai} standardise what a trace holds, not its integrity. SCIM~\cite{rfc7644} is the standard way identity providers provision and remove people.
+
+\section{Conclusion}
+
+Records of what AI agents did are becoming evidence in front of regulators and courts. Eleven experiments on the released software show what an agent-native compliance database can support today: a record an auditor can check without trusting the operator, erasure that leaves the record verifiable and is complete in every layer the system serves, agents that stop when told, access that ends when an identity provider removes someone, and incident clocks that are not later than the law. They also show where an operator still has work to do, and two defects that the experiments found and the software no longer has. The scripts, raw results and software are open source~\cite{zizkadb,scripts}.
+
+\paragraph{Disclosure.} The author develops ZizkaDB at ZIZKA AI S.L.
+
+\begin{thebibliography}{99}
+\bibitem{paper1} M.~A.~A.~Talpur. Tamper-evident causal records for LLM agents: reconciling audit logging with the right to erasure. Zenodo, December 2026. \href{https://doi.org/10.5281/zenodo.25532384}{doi:10.5281/zenodo.25532384}.
+\bibitem{zizkadb} ZizkaDB. \url{https://github.com/ZIZKA-AI-SL/ZizkaDB}, release 1.1.0, December 2026.
+\bibitem{scripts} Experiment scripts and raw results for this paper: \url{https://github.com/ZIZKA-AI-SL/ZizkaDB/tree/main/research/paper2}.
+\bibitem{pgvbench} ZIZKA AI. Why we removed Qdrant for pgvector: benchmark on 200,000 OpenAI ada-002 embeddings, December 2026.
+\bibitem{aiact} Regulation (EU) 2024/1689 (Artificial Intelligence Act). OJ L, 12 July 2024.
+\bibitem{dora} Regulation (EU) 2022/2554 on digital operational resilience for the financial sector (DORA). OJ L 333, 27 December 2022.
+\bibitem{rts1774} Commission Delegated Regulation (EU) 2024/1774 (ICT risk management framework). OJ L, 25 June 2024.
+\bibitem{rts301} Commission Delegated Regulation (EU) 2025/301 (content and time limits of incident reports). OJ L, 2025.
+\bibitem{gdpr} Regulation (EU) 2016/679 (General Data Protection Regulation). OJ L 119, 4 May 2016.
+\bibitem{periods} Regulation (EEC, Euratom) No 1182/71 determining the rules applicable to periods, dates and time limits. OJ L 124, 8 June 1971.
+\bibitem{schneier1999} B.~Schneier and J.~Kelsey. Secure audit logs to support computer forensics. \emph{ACM TISSEC}, 2(2):159--176, 1999.
+\bibitem{crosby2009} S.~A.~Crosby and D.~S.~Wallach. Efficient data structures for tamper-evident logging. \emph{USENIX Security}, 2009.
+\bibitem{haber1991} S.~Haber and W.~S.~Stornetta. How to time-stamp a digital document. \emph{Journal of Cryptology}, 3(2):99--111, 1991.
+\bibitem{rfc3161} C.~Adams, P.~Cain, D.~Pinkas and R.~Zuccherato. Time-Stamp Protocol (TSP). RFC 3161, 2001.
+\bibitem{rfc6962} B.~Laurie, A.~Langley and E.~Kasper. Certificate Transparency. RFC 6962, 2013.
+\bibitem{rfc7644} P.~Hunt et al. System for Cross-domain Identity Management: Protocol. RFC 7644, 2015.
+\bibitem{otelgenai} OpenTelemetry. Semantic conventions for generative AI systems. \url{https://opentelemetry.io/docs/specs/semconv/gen-ai/}.
+\end{thebibliography}
+
+\end{document}

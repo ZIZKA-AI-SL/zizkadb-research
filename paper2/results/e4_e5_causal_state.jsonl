@@ -1,0 +1,8 @@
+{"type": "environment", "zizkadb": "1.1.0", "commit": "973f890", "python": "3.12.13", "machine": "Darwin arm64", "cpus": 10, "at": "2026-12-25T13:49:02Z"}
+{"type": "e4_trees", "events": 1303, "sessions": 60, "sampled": 300, "why_exact": 300, "why_marked_complete": 255, "impact_exact": 300}
+{"type": "e4_latency", "depth": 1, "ms_p50": 1.7821874935179949, "ms_p95": 2.1132919937372208}
+{"type": "e4_latency", "depth": 5, "ms_p50": 3.0534585239365697, "ms_p95": 3.16429091617465}
+{"type": "e4_latency", "depth": 10, "ms_p50": 4.607062437571585, "ms_p95": 4.810916027054191}
+{"type": "e4_latency", "depth": 25, "ms_p50": 9.190437383949757, "ms_p95": 9.378999937325716}
+{"type": "e4_latency", "depth": 50, "ms_p50": 16.57133351545781, "ms_p95": 17.278125043958426}
+{"type": "e5_state_at", "changes": 400, "moments": 347, "state_exact": 347, "event_count_exact": 347, "by_moment": {"on": [150, 150], "just_after": [150, 150], "just_before_next": [46, 46], "before_first": [1, 1]}}

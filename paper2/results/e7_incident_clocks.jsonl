@@ -1,0 +1,9 @@
+{"type": "environment", "edition": "managed cloud", "cloud_commit": "33134d6", "awareness_times": 17568}
+{"type": "clock", "obligation": "ai_act_death", "checked": 17568, "late": 0, "earlier_than_legal_min_h": 0.7166666663888889, "earlier_than_legal_max_h": 23.716666666388893}
+{"type": "clock", "obligation": "ai_act_standard", "checked": 17568, "late": 0, "earlier_than_legal_min_h": 0.7166666663888889, "earlier_than_legal_max_h": 23.716666666388893}
+{"type": "clock", "obligation": "ai_act_widespread", "checked": 17568, "late": 0, "earlier_than_legal_min_h": 0.7166666663888889, "earlier_than_legal_max_h": 23.716666666388893}
+{"type": "clock", "obligation": "dora_final", "checked": 17568, "late": 0, "earlier_than_legal_min_h": 0.6333333330555556, "earlier_than_legal_max_h": 23.633333333055557}
+{"type": "clock", "obligation": "dora_initial", "checked": 17568, "late": 0, "earlier_than_legal_min_h": 0.0, "earlier_than_legal_max_h": 0.0}
+{"type": "clock", "obligation": "dora_intermediate", "checked": 17568, "late": 0, "earlier_than_legal_min_h": 0.0, "earlier_than_legal_max_h": 0.0}
+{"type": "clock", "obligation": "gdpr_notify", "checked": 17568, "late": 0, "earlier_than_legal_min_h": 0.0, "earlier_than_legal_max_h": 0.0}
+{"type": "late_examples", "worst_late_h": 0.0, "examples": []}

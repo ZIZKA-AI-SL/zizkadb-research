@@ -1,0 +1,3 @@
+{"type": "environment", "edition": "enterprise", "enterprise_commit": "10d3945", "transport": "in-process ASGI (no network)"}
+{"type": "e8", "change": "deactivate", "trials": 100, "served_requests_started_after_scim_call": 0, "ms_to_refusal_p50": 7.355187670327723, "ms_to_refusal_p95": 12.682707980275154, "ms_to_refusal_max": 20.86804178543389}
+{"type": "e8", "change": "leave_group", "trials": 100, "served_requests_started_after_scim_call": 0, "ms_to_refusal_p50": 8.43220844399184, "ms_to_refusal_p95": 16.007459023967385, "ms_to_refusal_max": 23.020333144813776}

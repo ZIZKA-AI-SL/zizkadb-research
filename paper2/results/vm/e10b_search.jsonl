@@ -1,0 +1,4 @@
+{"type": "environment", "zizkadb": "1.1.0", "commit": "e069199", "research_commit": "49a91a9", "python": "3.14.4", "machine": "Linux x86_64", "cpus": 8, "at": "2026-12-27T16:51:54Z"}
+{"type": "keyword_search", "query_kind": "one event (a claim id)", "events": 10000500, "matches_approx": 1, "ms_p50": 1475.0737805006793, "ms_max": 1487.2606540011475}
+{"type": "keyword_search", "query_kind": "about a third (an event type)", "events": 10000500, "matches_approx": 3333816, "ms_p50": 467.0656800008146, "ms_max": 499.2105479905149}
+{"type": "keyword_search", "query_kind": "every event (a phrase in all notes)", "events": 10000500, "matches_approx": 9999500, "ms_p50": 955.9250774982502, "ms_max": 965.3222049964825}

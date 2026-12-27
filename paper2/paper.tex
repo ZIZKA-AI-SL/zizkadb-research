@@ -24,7 +24,7 @@
 \maketitle
 
 \begin{abstract}
-Organisations that run AI agents in regulated work must keep automatic records of what the agents did (EU AI Act Art.~12), protect those records against tampering and deletion (DORA and its technical standards), erase personal data on request (GDPR Art.~17), keep people in control of the agents (AI Act Art.~14), and report incidents on fixed clocks (AI Act Art.~73, DORA Art.~19, GDPR Art.~33). Earlier work showed how one record can be tamper-evident and still honour erasure~\cite{paper1}. This paper evaluates every core feature of ZizkaDB, an agent-native compliance database, against those obligations, with eleven experiments run on the released software. Of 17 classes of change by a database writer, the server's own check caught 7, the offline verifier 9, and the offline verifier given an export the auditor kept 15, including history rebuilt end to end, restored backups and erasure receipts removed or altered; we state the two attacks no check can catch and why. An erasure removed a person from rows, indexes, vectors, caches, logs and later exports, while their bytes stayed in the database files until \texttt{VACUUM FULL}, in the write-ahead log and in earlier backups; we quantify each. Causal chains and past states were rebuilt exactly in all 600 and 347 sampled cases. A suspended agent started no further action in 50 trials and stopped within 5\,ms at the median; access ended within 8\,ms of an identity provider's deprovisioning call, with no request served after it. Behavior change checks raised no false alarm in 20 runs without change. The experiments also found defects: two fixed before publication (an incident clock that was late for DORA final reports in 8.2\% of cases, and a verifier that could not see an event hidden as erased) and one open (keyword search on hyphenated identifiers and very broad terms). All scripts and raw results are open source.
+Organisations that run AI agents in regulated work must keep automatic records of what the agents did (EU AI Act Art.~12), protect those records against tampering and deletion (DORA and its technical standards), erase personal data on request (GDPR Art.~17), keep people in control of the agents (AI Act Art.~14), and report incidents on fixed clocks (AI Act Art.~73, DORA Art.~19, GDPR Art.~33). Earlier work showed how one record can be tamper-evident and still honour erasure~\cite{paper1}. This paper evaluates every core feature of ZizkaDB, an agent-native compliance database, against those obligations, with eleven experiments run on the released software. Of 17 classes of change by a database writer, the server's own check caught 7, the offline verifier 9, and the offline verifier given an export the auditor kept 15, including history rebuilt end to end, restored backups and erasure receipts removed or altered; we state the two attacks no check can catch and why. An erasure removed a person from rows, indexes, vectors, caches, logs and later exports, while their bytes stayed in the database files until \texttt{VACUUM FULL}, in the write-ahead log and in earlier backups; we quantify each. Causal chains and past states were rebuilt exactly in all 600 and 347 sampled cases. A suspended agent started no further action in 50 trials and stopped within 5\,ms at the median; access ended within 8\,ms of an identity provider's deprovisioning call, with no request served after it. Behavior change checks raised no false alarm in 20 runs without change. On a server, one agent's record of ten million events was verified offline in 189\,s with 58\,MB of memory, at a fixed 138 bytes per event for integrity. The experiments found five defects, all fixed before publication: an incident clock that was late for DORA final reports in 8.2\% of cases, a verifier that could not see an event hidden as erased, a verifier that held the whole record in memory, a chain check and export whose time grew with the square of the record's length, and keyword search that missed hyphenated identifiers and slowed with the size of the record. Arize Phoenix and Langfuse, two widely used observability platforms, reported neither edited nor deleted traces and offer no way to check their records independently; Langfuse's erasure was complete and on record. All scripts and raw results are published.
 \end{abstract}
 
 \section{Introduction}
@@ -38,9 +38,9 @@ ZizkaDB~\cite{zizkadb} is an open-source database built for these records: every
 Our contributions:
 \begin{itemize}
   \item A mapping from the provisions of the three laws to testable technical requirements, and from each requirement to the feature and the experiment that tests it (Sections~\ref{sec:req} and~\ref{sec:map}).
-  \item Eleven experiments on the released software (Section~\ref{sec:exp}), covering tampering by a database writer, completeness of erasure across every storage layer, independent verification, causal and state reconstruction, oversight and suspension, incident clocks, access revocation, behavior change detection, cost, and a comparison with two other ways of keeping agent records.
+  \item Eleven experiments on the released software (Section~\ref{sec:exp}), covering tampering by a database writer, completeness of erasure across every storage layer, independent verification, causal and state reconstruction, oversight and suspension, incident clocks, access revocation, behavior change detection, cost up to ten million events, and a comparison with three other ways of keeping agent records.
   \item An open account of what the system does not do (Section~\ref{sec:limits}), including two attacks no check can catch and the places where an erased person's data remains for a time.
-  \item Two defects the experiments found, and their fixes (Section~\ref{sec:defects}).
+  \item Five defects the experiments found, three of them only at scale, and their fixes (Section~\ref{sec:defects}).
 \end{itemize}
 
 We say throughout that the system \emph{supports} an obligation. Whether an organisation meets one depends on its system's classification, its processes and legal judgement, which no database provides.
@@ -95,7 +95,7 @@ The adversary has write access to the database: an administrator, an attacker wi
 \section{Experiments}
 \label{sec:exp}
 
-\paragraph{Setup.} ZizkaDB 1.1.0 (open source, commit \texttt{973f890}), managed cloud at commit \texttt{33134d6}, Enterprise at commit \texttt{10d3945}; PostgreSQL 16.2 with pgvector, Redis 7.4.12, Python 3.12.13; an Apple M-series laptop with 10 cores and 16\,GB of memory. Each experiment used a fresh database and the public REST API, except where stated: attacks are made in the database, as the adversary would, and the trusted-timestamp pass is run on demand with the server's own code and a local RFC~3161 authority. Every number below is in a result file produced by a script in the repository~\cite{scripts}.
+\paragraph{Setup.} ZizkaDB 1.1.0 (open source, commit \texttt{973f890}), managed cloud at commit \texttt{33134d6}, Enterprise at commit \texttt{10d3945}; PostgreSQL 16.2 with pgvector, Redis 7.4.12, Python 3.12.13; an Apple M-series laptop with 10 cores and 16\,GB of memory. The scale runs of E3 and E10 used a server: an AWS m7i.2xlarge (8 vCPUs, 32\,GB) in Frankfurt with a gp3 network disk, PostgreSQL 16 with pgvector and Redis 7 in containers, Python 3.14.4, one API process, and ZizkaDB at commit \texttt{caec1c7} (release 1.1.0 with the fixes of Section~\ref{sec:defects} found until then) to fill the record, and \texttt{e069199} (with the chain-check fix) to measure it at ten million events. Each experiment used a fresh database and the public REST API, except where stated: attacks are made in the database, as the adversary would, and the trusted-timestamp pass is run on demand with the server's own code and a local RFC~3161 authority. Every number below is in a result file produced by a script in the repository~\cite{scripts}.
 
 \subsection{E1: rewriting history with database access}
 \label{sec:e1}
@@ -175,7 +175,7 @@ Chain and receipt & Server check intact; offline check against the earlier expor
 
 \subsection{E3: can an auditor check without trusting the operator?}
 
-The verifier ran in a separate, isolated interpreter (\texttt{python -I}) with every network call disabled, on bundles of 10,000, 100,000 and 1,000,000 events (Table~\ref{tab:e10}). It verified each in full: 0.17\,s, 1.9\,s and 28\,s respectively, with peak memory of 51\,MB, 325\,MB and 2.7\,GB; the verifier holds the whole bundle in memory, which a streaming version would avoid. Signatures of the trusted timestamps were checked with the authority's CA certificate; its signing time was read from the signed token, not from the bundle. The auditor needs the bundle, the authority's certificate and the verifier, which is one file they can read before they run it. In E1 this check alone and with a kept export detected what is reported in Table~\ref{tab:e1}.
+The verifier ran in a separate, isolated interpreter (\texttt{python -I}) with every network call disabled, on bundles of 10,000, 100,000 and 1,000,000 events on the laptop, and 100,000, 1,000,000 and 10,000,000 events on the server (Table~\ref{tab:e10}). It verified each in full. On the laptop it took 0.17\,s, 1.9\,s and 28\,s with peak memory of 51\,MB, 325\,MB and 2.7\,GB, because it held the whole bundle in memory; the released verifier reads the bundle as a stream (Section~\ref{sec:defects}). On the server the streaming verifier took 1.8\,s, 18.6\,s and 189\,s, with peak memory of 98\,MB, 153\,MB and 58\,MB: ten million events, a bundle of 5.5\,GB, checked in about three minutes on hardware an auditor has. Signatures of the trusted timestamps were checked with the authority's CA certificate; its signing time was read from the signed token, not from the bundle. The auditor needs the bundle, the authority's certificate and the verifier, which is one file they can read before they run it. In E1 this check alone and with a kept export detected what is reported in Table~\ref{tab:e1}.
 
 \subsection{E4 and E5: rebuilding causes and past states}
 
@@ -231,46 +231,56 @@ No change was flagged in any of the 20 runs without one. A 20\% longer session w
 
 \begin{table}[t]
 \centering\small
-\begin{tabular}{@{}lrrr@{}}
+\begin{tabular}{@{}lrrr|rrr@{}}
 \toprule
-& 10,000 & 100,000 & 1,000,000 events \\
+& \multicolumn{3}{c|}{Laptop} & \multicolumn{3}{c}{Server} \\
+Events in the record & 10k & 100k & 1M & 100k & 1M & 10M \\
 \midrule
-Batch writes (events/s) & 1,311 & 1,237 & 1,000 \\
-Table and TOAST bytes per event & 476 & 481 & 482 \\
-Index bytes per event & 1,266 & 858 & 769 \\
-Integrity fields bytes per event & 138 & 138 & 138 \\
-Server check of the whole chain (s) & 0.16 & 2.3 & 91 \\
-Evidence bundle export (s, MB) & 0.16, 5.3 & 2.2, 54 & 81, 543 \\
-Offline check (s, peak MB) & 0.17, 51 & 1.9, 325 & 28, 2,689 \\
+Batch writes (events/s) & 1,311 & 1,237 & 1,000 & 118 & 115 & -- \\
+Table and TOAST bytes/event & 476 & 481 & 482 & 481 & 482 & 482 \\
+Index bytes/event & 1,266 & 858 & 769 & 833 & 771 & 741 \\
+Integrity bytes/event & 138 & 138 & 138 & 138 & 138 & 138 \\
+Server check (s) & 0.16 & 2.3 & 91 & 2.6 & 91 & 164$^{*}$ \\
+Export (s) & 0.16 & 2.2 & 81 & 2.3 & 80 & 132$^{*}$ \\
+Bundle (MB) & 5.3 & 54 & 543 & 54 & 543 & 5,461 \\
+Offline check (s) & 0.17 & 1.9 & 28 & 1.8 & 18.6 & 189 \\
+Offline peak memory (MB) & 51 & 325 & 2,689 & 98 & 153 & 58 \\
+Keyword search, one id (ms) & -- & -- & 12,058 & 64 & 162 & 1,447 \\
 \bottomrule
 \end{tabular}
-\caption{E10: cost by size of one agent's record (open source, one process).}
+\caption{E10: cost by size of one agent's record (one API process). Laptop: release 1.1.0, verifier holding the bundle in memory, keyword search before its fixes. Server: streaming verifier and the first search fix; $^{*}$ after the chain-check fix, without which the check at ten million events did not finish within two hours (Section~\ref{sec:defects}).}
 \label{tab:e10}
 \end{table}
 
-A single event took 2.0\,ms at the median and 2.9\,ms at the 99th percentile on an empty agent, and 2.1\,ms and 7.3\,ms with a million events behind it. The integrity fields (checksum, link, sequence number) are 138 bytes per event, about 29\% of the table row and 11\% of all storage with indexes. Verification is linear in the chain: 35,000 to 60,000 events per second offline, and about 11,000 per second for the server's check at a million events. Keyword search is fast when a query is selective (7\,ms for a term found in no event at a million events) and slow when it is not: every match is ranked, and a query matching a third of the events took 5.7\,s, one matching all of them 7.4\,s. The experiment also found that a hyphenated identifier is not found by keyword search: PostgreSQL's parser indexes \texttt{C-123457} as \texttt{c} and the signed number \texttt{-123457}, the query side keeps \texttt{c} and \texttt{123457}, so the query matches every claim through \texttt{c}: it took 12\,s and returned three other claims, not the one asked for. Section~\ref{sec:defects} lists it as open. For vector search, our earlier benchmark on 200,000 OpenAI embeddings measured recall 1.0 for every filtered query, 1.2 to 10\,ms for a tenant and agent filter, and 151\,ms for the widest filter~\cite{pgvbench}.
+\paragraph{Storage and writes.} The integrity fields (checksum, link, sequence number) are 138 bytes per event at every size, about 29\% of the table row and 11\% of all storage with indexes; ten million events took 12\,GB. A single event took 2.0\,ms at the median on the laptop, with 0 or a million events behind it, and 10.1\,ms on the server with ten million (12.8\,ms at the 99th percentile). Batch writes reached 1,000 to 1,300 events per second on the laptop and 115 on the server: each event of a batch is written in its own transaction, with its own lock on the agent's chain head and its own commit, so one agent's rate is bounded by the disk's commit latency, about 9\,ms on the server's network disk. Different agents write in parallel. 115 events per second is far more than one agent produces in practice, but writing a batch in one transaction would raise it.
 
-\subsection{E11: the same questions for two other ways of keeping agent records}
+\paragraph{Verification.} Offline verification is linear in the chain: 53,000 events per second at ten million events, in constant memory. The server's check was not: at ten million events it did not finish within two hours, and the cause was a defect, fixed before the measurement in the table (Section~\ref{sec:defects}). After the fix it checked 61,000 events per second.
 
-We asked the same questions of Arize Phoenix 23.3.0, an open-source observability platform for LLM applications, self-hosted on PostgreSQL, and of a plain PostgreSQL audit table with an append-only trigger, a common do-it-yourself pattern. Both are fair comparisons for some uses and not for others: Phoenix is built for tracing and evaluation, not audit, and the audit table is what many teams build first.
+\paragraph{Search.} With the first search fix, a query for one claim id took 64\,ms at 100,000 events and 162\,ms at a million, but 1.4\,s at ten million, and broad queries took 0.47\,s (a word in a third of the events) and 0.96\,s (a phrase in all of them). After the second fix (Section~\ref{sec:defects}) the same queries took 2.2\,ms, 51\,ms and 32\,ms at three million events on the laptop; the new path for broad queries reads at most 20,000 events, so it does not grow with the record. For vector search, our earlier benchmark on 200,000 OpenAI embeddings measured recall 1.0 for every filtered query, 1.2 to 10\,ms for a tenant and agent filter, and 151\,ms for the widest filter~\cite{pgvbench}.
 
-\begin{table}[t]
+\subsection{E11: the same questions for three other ways of keeping agent records}
+
+We asked the same questions of two open-source observability platforms for LLM applications, self-hosted: Arize Phoenix 23.3.0 on PostgreSQL, and Langfuse 3.227.3 (the maintained version 3 line, with its standard deployment: PostgreSQL, ClickHouse, Redis and S3-compatible file storage); and of a plain PostgreSQL audit table with an append-only trigger, a common do-it-yourself pattern. These are fair comparisons for some uses and not for others: Phoenix and Langfuse are built for tracing and evaluation, not audit, and the audit table is what many teams build first. Traces went in and were erased through each system's public API; edits and deletions were made in its database, as in E1. Langfuse 4 was not tested: in its default write mode it accepts traces only as OpenTelemetry events and stores them differently, and our scripts address version 3.
+
+\begin{table*}[t]
 \centering\small
-\begin{tabularx}{\linewidth}{@{}LLLL@{}}
+\begin{tabularx}{\linewidth}{@{}p{3.6cm}LLLL@{}}
 \toprule
-Question & ZizkaDB & Phoenix & Audit table \\
+Question & ZizkaDB & Phoenix & Langfuse & Audit table \\
 \midrule
-A record edited in the database: reported? & Yes (E1, A1--A3) & No; the edited data is served & No; the edited row reads like any other \\
-A record deleted in the database: reported? & Yes (E1, A4) & No; it is simply missing & No; only a gap in ids \\
-Erasure through the system: a record that it happened? & Yes: tombstones and a verifiable receipt & No; the trace is gone without trace & No; and the application's own trigger must be switched off to erase \\
-Erased data in rows afterwards & None & None & None \\
-Erased data in database files after \texttt{VACUUM} & Present (E2) & Not found in this run & Present \\
-Can an auditor check without the operator? & Yes (E3) & No interface & No interface \\
+A record edited in the database: reported? & Yes (E1, A1--A3) & No; the edited data is served & No; the edited data is served & No; the edited row reads like any other \\
+A record deleted in the database: reported? & Yes (E1, A4) & No; it is simply missing & No; it is simply missing & No; only a gap in ids \\
+Erasure through the system: a record that it happened? & Yes: tombstones and a verifiable receipt & No; the trace is gone without trace & Yes: audit log entries and deletion bookkeeping, not verifiable by a third party & No; and the application's own trigger must be switched off to erase \\
+Erased data in rows afterwards & None & None & None (traces, observations, scores) & None \\
+Erased data in files afterwards & Present until \texttt{VACUUM FULL} (E2) & Not found in this run & None in its event files (0 files; 5 for a person not erased); ClickHouse parts not searched & Present \\
+Can an auditor check without the operator? & Yes (E3) & No interface & No; none of its 69 API routes & No interface \\
 \bottomrule
 \end{tabularx}
-\caption{E11: the same tests on three systems. Leftover bytes on disk depend on how PostgreSQL reuses pages, which all three share, and are not a property of the product.}
+\caption{E11: the same tests on four systems. Leftover bytes in PostgreSQL files depend on how PostgreSQL reuses pages, which ZizkaDB, Phoenix and the audit table share, and are not a property of the product. ClickHouse stores columns compressed, so Langfuse's ClickHouse files were not searched for bytes.}
 \label{tab:e11}
-\end{table}
+\end{table*}
+
+Langfuse erased completely through its API, including the event files it keeps in file storage, and kept a record that the erasure took place, which Phoenix and the audit table do not. Neither platform reported a trace changed or removed in its database, and neither offers an auditor a way to check its record without trusting the operator. That is the difference between observability, which tells an engineer what happened, and evidence, which lets someone who trusts nobody check that this is what happened.
 
 \section{Requirements, features and evidence}
 \label{sec:map}
@@ -288,7 +298,7 @@ R5 & \texttt{guard()} suspension, linked reviews, bias signals & E6: no action a
 R6 & Incident clocks & E7: none late after the fix, in 17,568 cases per clock & Managed cloud \\
 R7 & SCIM provisioning & E8: no request served after deprovisioning in 200 trials; 7 to 8\,ms & Enterprise \\
 R8 & Behavior change checks & E9: no false alarm in 20 runs; large changes always found & All \\
-R9 & One PostgreSQL database & E10 & All \\
+R9 & One PostgreSQL database & E10: ten million events verified offline in 189\,s and 58\,MB; 138 bytes per event & All \\
 \bottomrule
 \end{tabularx}
 \caption{Each requirement, the feature that supports it, the evidence, and where the feature is available.}
@@ -300,13 +310,17 @@ Table~\ref{tab:map} gathers the results. It is meant to be read by the people wh
 \section{Defects found and fixed}
 \label{sec:defects}
 
-Three experiments found defects. Two were fixed before publication and are part of the released software; the third is open.
+The experiments found five defects, three of them only at scale. All were fixed before publication in the open-source software, with tests, and the server-side fixes also in the managed cloud and Enterprise; the fixes are public.
 
 \paragraph{DORA final-report clock (E7).} The clock added 30 days for ``one month'', later than the law when the month is February. It now adds one calendar month (the month's last day when the date does not exist), and E7 finds no late deadline.
 
 \paragraph{An event hidden as erased (E1, A6).} A tombstone keeps its event's link, so turning an event into a tombstone without a receipt leaves the chain consistent, and the verifier's comparison with an earlier export only checked chain heads. It now compares event by event: every link of the earlier export must remain, and every event erased since must carry a receipt. A6 went from 0 to 100 detections.
 
-\paragraph{Open: keyword search on identifiers and broad terms (E10).} Hyphenated identifiers are split differently when indexed and when queried, so they are not found by keyword search; and a query that matches most events ranks all of them, taking seconds at a million events. Both are open at the time of writing; the likely remedies are to match identifiers as they are indexed and to bound the candidates before ranking. Until then, search by identifier is best done with the event filters of the API.
+\paragraph{A verifier that held the whole record in memory (E3).} The verifier read the bundle into memory: 2.7\,GB at a million events, too much for ten million on an auditor's laptop. It now reads the bundle as a stream, keeps only the links a later check needs, and compares with an earlier bundle by merging the two in order. Peak memory was 153\,MB at a million events and 58\,MB at ten million.
+
+\paragraph{A chain check and export that grew with the square of the record (E10).} Both read an agent's record in pages of 2,000 with one \texttt{ORDER BY sequence\_no LIMIT} over the union of events and tombstones. PostgreSQL planned this as a parallel read of every remaining event followed by a sort, for each page: at position five million of ten million, one page read 5 million index entries and took 815\,ms, with a generic and a custom plan alike. The check took 2.6\,s at 100,000 events and 91\,s at a million, and did not finish within two hours at ten million. Each side of the union is now ordered and limited on its own index before the merge; one page at position one million of two million went from 88\,ms to 2.4\,ms, and the check of ten million events took 164\,s. The defect did not affect what the check found, only how long it took; the offline verifier, which reads the export in order, was not affected.
+
+\paragraph{Keyword search on identifiers and at scale (E10).} At a million events, a hyphenated identifier was not found first: PostgreSQL indexes \texttt{C-123457} as \texttt{c} and the signed number \texttt{-123457}, while the query kept \texttt{c} and \texttt{123457} as prefixes, so it matched every claim through \texttt{c} and took 12\,s; and a query matching most events ranked all of them, taking 5.7 to 7.4\,s. A first fix matches all words as they were indexed, then fills up with prefix matches, and ranks at most the 2,000 newest matches: 3 to 150\,ms at a million events. At ten million, the server run found two further causes: the fill pass still searched \texttt{c} as a prefix, and the full-text index listed every match of a broad query before 2,000 were kept. The fill pass now leaves out terms shorter than three letters, and a query the planner expects to match a large share of an agent's events reads the agent's newest events instead (at most 20,000, falling back to the index if they do not hold enough matches). Results of broad queries are unchanged; an identifier is no longer padded with events that only share a letter.
 
 \section{Limitations}
 \label{sec:limits}
@@ -318,8 +332,8 @@ Three experiments found defects. Two were fixed before publication and are part 
   \item \textbf{Storage underneath.} Erased data remains in database files until \texttt{VACUUM FULL}, in the write-ahead log until recycled, and in backups until they expire; operators must set these to match their erasure policy.
   \item \textbf{Erasure by identifier} does not reach mentions of a person under another person's identifier.
   \item \textbf{Edition differences.} The incident clocks are in the managed cloud, SCIM in Enterprise; oversight in open source covers one agent.
-  \item \textbf{Scale and setting.} Measurements are from one laptop with one API process; production figures will differ, and the 10-million-event run is left for a server.
-  \item \textbf{Comparison.} E11 covers two systems; Langfuse and commercial products were not tested, for want of a container runtime and of licences respectively.
+  \item \textbf{Scale and setting.} Measurements are from one laptop and one server, each with one API process and one agent; production figures will differ. The second search fix was measured at three million events on the laptop, not again at ten million on the server; its new path reads a bounded number of events, so it does not depend on the record's size. One agent's batch writes are bounded by the disk's commit latency (115 events per second on the server).
+  \item \textbf{Comparison.} E11 covers three systems besides ZizkaDB. Langfuse 4, other observability platforms and commercial products were not tested.
 \end{itemize}
 
 \section{Related work}
@@ -328,14 +342,14 @@ Secure audit logs on untrusted machines go back to Schneier and Kelsey~\cite{sch
 
 \section{Conclusion}
 
-Records of what AI agents did are becoming evidence in front of regulators and courts. Eleven experiments on the released software show what an agent-native compliance database can support today: a record an auditor can check without trusting the operator, erasure that leaves the record verifiable and is complete in every layer the system serves, agents that stop when told, access that ends when an identity provider removes someone, and incident clocks that are not later than the law. They also show where an operator still has work to do, and two defects that the experiments found and the software no longer has. The scripts, raw results and software are open source~\cite{zizkadb,scripts}.
+Records of what AI agents did are becoming evidence in front of regulators and courts. Eleven experiments on the released software show what an agent-native compliance database can support today: a record an auditor can check without trusting the operator, erasure that leaves the record verifiable and is complete in every layer the system serves, agents that stop when told, access that ends when an identity provider removes someone, and incident clocks that are not later than the law, with a record of ten million events checked offline in about three minutes. They also show where an operator still has work to do, and five defects that the experiments found, three of them only at scale, and that the software no longer has. Testing at the size of real records is part of the evidence, not an afterthought. The software is open source and the scripts and raw results are published~\cite{zizkadb,scripts}.
 
 \paragraph{Disclosure.} The author develops ZizkaDB at ZIZKA AI S.L.
 
 \begin{thebibliography}{99}
 \bibitem{paper1} M.~A.~A.~Talpur. Tamper-evident causal records for LLM agents: reconciling audit logging with the right to erasure. Zenodo, December 2026. \href{https://doi.org/10.5281/zenodo.25532384}{doi:10.5281/zenodo.25532384}.
 \bibitem{zizkadb} ZizkaDB. \url{https://github.com/ZIZKA-AI-SL/ZizkaDB}, release 1.1.0, December 2026.
-\bibitem{scripts} Experiment scripts and raw results for this paper: \url{https://github.com/ZIZKA-AI-SL/ZizkaDB/tree/main/research/paper2}.
+\bibitem{scripts} Experiment scripts and raw results for this paper: \url{https://github.com/ZIZKA-AI-SL/zizkadb-research/tree/main/paper2}.
 \bibitem{pgvbench} ZIZKA AI. Why we removed Qdrant for pgvector: benchmark on 200,000 OpenAI ada-002 embeddings, December 2026.
 \bibitem{aiact} Regulation (EU) 2024/1689 (Artificial Intelligence Act). OJ L, 12 July 2024.
 \bibitem{dora} Regulation (EU) 2022/2554 on digital operational resilience for the financial sector (DORA). OJ L 333, 27 December 2022.

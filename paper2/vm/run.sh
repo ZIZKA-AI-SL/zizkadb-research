@@ -4,6 +4,7 @@
 # On a fresh Ubuntu 24.04 server (8 vCPU, 32 GB, 100 GB disk), from a clone of
 # this repository:
 #     sudo bash paper2/vm/run.sh start     install everything, start the run in the background
+#     sudo bash paper2/vm/run.sh resume    after E10: fixed ZizkaDB, 10M measured again, then the rest
 #     sudo bash paper2/vm/run.sh status    what it is doing now
 #     sudo bash paper2/vm/run.sh results   print the results, to copy back
 #
@@ -54,8 +55,13 @@ services() {
   docker exec zp-pg psql -U postgres -qc "DROP DATABASE IF EXISTS zpaper_e10" -c "CREATE DATABASE zpaper_e10"
   docker exec -i zp-pg psql -U postgres -d zpaper_e10 -q < "$HOME_DIR/ZizkaDB/core/db/schema.sql" >/dev/null
 
-  step "starting the ZizkaDB API"
+  api
+}
+
+api() {
+  step "starting the ZizkaDB API at $(git -C "$HOME_DIR/ZizkaDB" rev-parse --short HEAD)"
   pkill -f "uvicorn main:app" || true
+  sleep 2
   cd "$HOME_DIR/ZizkaDB/core"
   DATABASE_URL=postgresql://postgres:paper@127.0.0.1:55433/zpaper_e10 REDIS_URL=redis://127.0.0.1:56379/0 \
     ENV=development DEPLOYMENT_MODE=self_hosted EMBEDDINGS_ENABLED=false TZ=UTC \
@@ -69,6 +75,26 @@ experiments() {
   export PAPER_DSN=postgresql://postgres:paper@127.0.0.1:55433/zpaper_e10 ZIZKADB_URL=http://127.0.0.1:8200 TZ=UTC
   step "E10: growing one agent to 10 million events (about 3 hours), measuring at 100k, 1M and 10M"
   "$HOME_DIR/venv/bin/python" e10_cost.py --sizes 100000,1000000,10000000 >> "$LOG" 2>&1 || step "E10 FAILED"
+  after_e10
+}
+
+# E10 found the chain check and export reading every remaining event for each
+# page (quadratic). resume: the fixed ZizkaDB, the 10M measurement on the
+# events already written, then the rest. The events stay.
+FIXED_REF="${FIXED_REF:-e0691996a9275d71d2306312a84bfc4e9ca98d69}"
+resume() {
+  cd "$PAPER"
+  export PAPER_DSN=postgresql://postgres:paper@127.0.0.1:55433/zpaper_e10 ZIZKADB_URL=http://127.0.0.1:8200 TZ=UTC
+  git -C "$HOME_DIR/ZizkaDB" fetch -q origin "$FIXED_REF" 2>/dev/null || git -C "$HOME_DIR/ZizkaDB" fetch -q origin
+  git -C "$HOME_DIR/ZizkaDB" -c advice.detachedHead=false checkout -q "$FIXED_REF"
+  api
+  step "E10 at 10 million events with the fixed chain check and export (about 30 minutes)"
+  "$HOME_DIR/venv/bin/python" e10_cost.py --sizes 10000000 --keep --name e10_cost_fixed >> "$LOG" 2>&1 || step "E10 FAILED"
+  after_e10
+}
+
+after_e10() {
+  cd "$PAPER"
   step "E10b: keyword search at 10 million events"
   "$HOME_DIR/venv/bin/python" e10b_search.py >> "$LOG" 2>&1 || step "E10b FAILED"
   step "E11: Langfuse"
@@ -89,6 +115,16 @@ case "${1:-}" in
   _experiments)
     experiments
     ;;
+  resume)
+    pkill -f "run.sh _experiments" || true
+    pkill -f "e10_cost.py" || true
+    step "resuming with the fixed chain check, in the background"
+    nohup bash "$PAPER/vm/run.sh" _resume >/dev/null 2>&1 &
+    step "started. Check with: sudo bash paper2/vm/run.sh status"
+    ;;
+  _resume)
+    resume
+    ;;
   status)
     tail -n 15 "$LOG"
     echo
@@ -98,12 +134,12 @@ case "${1:-}" in
     ;;
   results)
     cd "$PAPER/results"
-    for f in e10_cost.jsonl e10b_search.jsonl e11_langfuse.jsonl; do
+    for f in e10_cost.jsonl e10_cost_fixed.jsonl e10b_search.jsonl e11_langfuse.jsonl; do
       [ -f "$f" ] && { echo "=== $f"; cat "$f"; }
     done
     ;;
   *)
-    echo "usage: sudo bash paper2/vm/run.sh start | status | results"
+    echo "usage: sudo bash paper2/vm/run.sh start | resume | status | results"
     exit 2
     ;;
 esac

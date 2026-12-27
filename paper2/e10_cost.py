@@ -125,7 +125,8 @@ async def main(a):
     sizes = [int(x) for x in a.sizes.split(",")]
     c = await common.connect()
     p = await common.pool()
-    await common.reset_agent(AG)
+    if not a.keep:
+        await common.reset_agent(AG)
     rows = []
     with common.client() as http:
         # Single-event latency, on an empty agent and again at the end.
@@ -137,7 +138,8 @@ async def main(a):
                 lat.append((time.perf_counter() - t0) * 1000)
             return {"p50": statistics.median(lat), "p95": percentile(lat, 0.95), "p99": percentile(lat, 0.99)}
 
-        rows.append({"type": "single_write_ms", "at_events": 0, **singles()})
+        if not a.keep:
+            rows.append({"type": "single_write_ms", "at_events": 0, **singles()})
         have = await c.fetchval("SELECT COUNT(*) FROM events WHERE agent_id=$1", AG)
         for size in sizes:
             n, secs = grow(http, size, have, rng)
@@ -148,7 +150,7 @@ async def main(a):
             print({k: (round(v, 3) if isinstance(v, float) else v) for k, v in row.items()}, flush=True)
         rows.append({"type": "single_write_ms", "at_events": have, **singles()})
         print(rows[-1], flush=True)
-    print("wrote", common.write_results("e10_cost", rows, {"sizes": sizes, "agent_events_final": have}))
+    print("wrote", common.write_results(a.name, rows, {"sizes": sizes, "agent_events_final": have, "kept_existing": a.keep}))
     await p.close()
     await c.close()
 
@@ -156,4 +158,7 @@ async def main(a):
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--sizes", default="10000,100000,1000000")
+    ap.add_argument("--keep", action="store_true",
+                    help="measure the events already there instead of starting from an empty agent")
+    ap.add_argument("--name", default="e10_cost", help="results file name")
     common.run(main(ap.parse_args()))

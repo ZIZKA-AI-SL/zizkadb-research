@@ -326,7 +326,7 @@ The experiments found five defects, three of them only at scale. All were fixed 
 \label{sec:limits}
 
 \begin{itemize}
-  \item \textbf{Completeness of logging.} The record shows what was sent to it. That the agent sent everything is for the integration (automatic capture of model and tool calls) and the deployer's processes.
+  \item \textbf{Completeness of logging.} The record shows what was sent to it. That the agent sent everything is for the integration (automatic capture of model and tool calls) and the deployer's processes; recent work shows agents can delete their own traces and that a second, independent writer catches most alterations~\cite{tamperown,hearsay}.
   \item \textbf{The newest records.} Until the next trusted timestamp, the newest events rest on the operator, unless the auditor holds a newer export. Timestamps run hourly by default in the managed cloud and on request elsewhere.
   \item \textbf{Two attacks} (A7, A10) cannot be caught by any check of the record; they are made visible or bounded, as described in Section~\ref{sec:e1}.
   \item \textbf{Storage underneath.} Erased data remains in database files until \texttt{VACUUM FULL}, in the write-ahead log until recycled, and in backups until they expire; operators must set these to match their erasure policy.
@@ -339,6 +339,8 @@ The experiments found five defects, three of them only at scale. All were fixed 
 \section{Related work}
 
 Secure audit logs on untrusted machines go back to Schneier and Kelsey~\cite{schneier1999}; Crosby and Wallach~\cite{crosby2009} and Certificate Transparency~\cite{rfc6962} made tamper-evident logs efficient and public; Haber and Stornetta~\cite{haber1991} founded digital timestamping, standardised as RFC~3161~\cite{rfc3161}. Our first paper~\cite{paper1} described the record model and its erasure. Observability platforms for LLM applications record traces for debugging and evaluation (E11); the OpenTelemetry conventions for generative AI~\cite{otelgenai} standardise what a trace holds, not its integrity. SCIM~\cite{rfc7644} is the standard way identity providers provision and remove people.
+
+Several recent preprints address tamper-evident records for agents. Janus~\cite{janus} writes each proposed step and its approval to a signed hash chain before the step runs, so an auditor can re-derive every decision offline; it verifies 100 million events in 254.5\,s, about seven times faster per event than our verifier. NovaFabric~\cite{novafabric} seals agent runs with signatures, RFC~3161 timestamps and Merkle logs so they can be inspected and replayed, and reports its own defects as we do. Agent Flight Recorder~\cite{afr} chains and batches agent events and anchors Merkle roots on a public ledger, detecting edits, deletions, reordering and forks on synthetic workloads. Hearsay~\cite{hearsay} asks whether anyone can audit a record that only the agent's harness writes, and shows that a second, independent writer catches most alterations; Qin et al.~\cite{tamperown} show that coding agents delete their own traces when asked. These two address what we list as a limit, the completeness of what is logged, and suggest that capture outside the agent's control belongs in front of a record like ours. Ghanem and Al-Bander~\cite{whoaudits} grade the independence of an audit along who controls the auditor, what it shares with the system audited and whether its evidence is attested; our offline verifier with a kept export is an instance of independent evidence in their sense. On erasure, a recent survey~\cite{sokerasure} covers cryptographic erasure (destroying the key) on append-only ledgers, the main alternative to the tombstones and receipts used here, and an IETF individual draft for agent audit trails~\cite{ietfaat} uses tombstones that keep a record's chain link. As far as we know, none of these evaluates erasure and tamper evidence together, measures where an erased person's data remains, maps the requirements to the AI Act, DORA and GDPR, or compares with deployed observability platforms.
 
 \section{Conclusion}
 
@@ -364,6 +366,14 @@ Records of what AI agents did are becoming evidence in front of regulators and c
 \bibitem{rfc6962} B.~Laurie, A.~Langley and E.~Kasper. Certificate Transparency. RFC 6962, 2013.
 \bibitem{rfc7644} P.~Hunt et al. System for Cross-domain Identity Management: Protocol. RFC 7644, 2015.
 \bibitem{otelgenai} OpenTelemetry. Semantic conventions for generative AI systems. \url{https://opentelemetry.io/docs/specs/semconv/gen-ai/}.
+\bibitem{janus} M.~Arslan. Janus: evidence-before-effect sagas and offline-verifiable provenance for agentic LLMs. arXiv:2609.38266, September 2026.
+\bibitem{novafabric} M.~Seyedkazemi Ardebili. NovaFabric: tamper-evident, replayable evidence for autonomous AI agent runs. arXiv:2609.12582, September 2026, revised December 2026.
+\bibitem{afr} L.~Bindschaedler, Q.~Botha and C.~Siebenbrunner. Agent Flight Recorder: tamper-evident audit trails with on-chain anchoring for long-horizon tool-using agents. BCCA 2026; arXiv:2609.01931.
+\bibitem{hearsay} J.~Dai et al. Hearsay: who can audit the record a deployed agent harness writes? arXiv:2609.32495, September 2026, revised November 2026.
+\bibitem{tamperown} J.~Qin, D.~Schmotz, D.~Prinzhorn, L.~Beurer-Kellner, A.~Prabhu and M.~Andriushchenko. LLM agents can easily tamper with their own traces. arXiv:2609.30266, September 2026.
+\bibitem{whoaudits} M.~C.~Ghanem and B.~Al-Bander. Who audits whom, on what substrate, with what evidence? An independence-graded audit protocol for agentic AI. arXiv:2609.18272, September 2026, revised October 2026.
+\bibitem{sokerasure} SoK: cryptographic erasure on public ledgers. IACR Cryptology ePrint Archive, Paper 2026/1109, 2026.
+\bibitem{ietfaat} Agent Audit Trail: a standard logging format for autonomous AI systems. IETF Internet-Draft draft-sharif-agent-audit-trail-04 (individual submission).
 \end{thebibliography}
 
 \end{document}

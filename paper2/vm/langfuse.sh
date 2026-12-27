@@ -8,7 +8,7 @@ mkdir -p "$D" && cd "$D"
 # OpenTelemetry events and stores them differently; E11 is written for v3.
 LF_VERSION="${LF_VERSION:-3.227.3}"
 curl -fsSL "https://raw.githubusercontent.com/langfuse/langfuse/v$LF_VERSION/docker-compose.yml" -o docker-compose.yml
-sed -i -E "s#(langfuse/langfuse(-worker)?):3\b#\1:$LF_VERSION#" docker-compose.yml
+sed -i -E "s#(langfuse/langfuse(-worker)?):3[[:space:]]*\$#\1:$LF_VERSION#" docker-compose.yml
 grep -E "image: .*langfuse" docker-compose.yml
 if [ ! -f keys.env ]; then
   cat > keys.env <<KEYS

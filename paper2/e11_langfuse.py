@@ -76,6 +76,8 @@ def main():
                                    "metadata": {"email": email}}})
     r = http.post("/api/public/ingestion", json={"batch": batch})
     res["ingestion_status"] = r.status_code
+    if r.status_code not in (200, 207) or r.json().get("errors"):
+        raise SystemExit(f"ingestion failed ({r.status_code}): {r.text[:300]}; no result is written")
     all_ids = [t for ts in traces.values() for t in ts]
     for _ in range(120):
         found = sum(http.get(f"/api/public/traces/{t}").status_code == 200 for t in all_ids[:3] + all_ids[-3:])
@@ -136,8 +138,13 @@ def main():
     res["T3_record_of_erasure"] = record or False
     res["T3_disk"] = "not measured: ClickHouse stores columns compressed"
     try:
-        spec = httpx.get(f"{URL}/generated/api/openapi.yml", timeout=30).text.lower()
-        res["T4_verification_interface"] = [w for w in ("verify", "integrity", "checksum", "chain") if w in spec]
+        # Endpoint paths only: words like "chain" or "verify" also occur in
+        # unrelated text (LangChain, email verification).
+        import re
+        spec = httpx.get(f"{URL}/generated/api/openapi.yml", timeout=30).text
+        paths = re.findall(r"^  (/[^\s:]+):", spec, re.M)
+        res["T4_paths_total"] = len(paths)
+        res["T4_verification_paths"] = [p for p in paths if re.search(r"verif|integrit|checksum|hash|chain", p, re.I)]
     except Exception as exc:  # noqa: BLE001
         res["T4_verification_interface"] = f"openapi not read: {exc}"[:200]
     print(res)

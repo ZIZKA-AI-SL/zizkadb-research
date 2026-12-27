@@ -127,6 +127,19 @@ case "${1:-}" in
   _resume)
     resume
     ;;
+  langfuse)
+    pkill -f "run.sh _experiments" || true
+    pkill -f "run.sh _resume" || true
+    pkill -f "e10_cost.py|e10b_search.py|e11_langfuse.py|vm/langfuse.sh" || true
+    step "E11 again: Langfuse with its keys in .env, in the background (about 10 minutes)"
+    nohup bash "$PAPER/vm/run.sh" _langfuse >/dev/null 2>&1 &
+    step "started. Check with: sudo bash paper2/vm/run.sh status"
+    ;;
+  _langfuse)
+    cd "$PAPER"
+    { bash "$PAPER/vm/langfuse.sh" >> "$LOG" 2>&1 && "$HOME_DIR/venv/bin/python" e11_langfuse.py >> "$LOG" 2>&1 \
+      && step "LANGFUSE DONE: run 'sudo bash paper2/vm/run.sh results'"; } || step "E11 Langfuse FAILED"
+    ;;
   status)
     tail -n 15 "$LOG"
     echo
@@ -141,7 +154,7 @@ case "${1:-}" in
     done
     ;;
   *)
-    echo "usage: sudo bash paper2/vm/run.sh start | resume | status | results"
+    echo "usage: sudo bash paper2/vm/run.sh start | resume | langfuse | status | results"
     exit 2
     ;;
 esac

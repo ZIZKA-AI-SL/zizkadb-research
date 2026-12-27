@@ -18,14 +18,24 @@ LANGFUSE_INIT_USER_NAME=paper
 LANGFUSE_INIT_USER_PASSWORD=$(openssl rand -hex 12)
 KEYS
 fi
-cat > docker-compose.override.yml <<'OVR'
-services:
-  langfuse-web:
-    env_file: [keys.env]
-OVR
+# The compose file sets every LANGFUSE_INIT_* to ${VAR:-} under environment,
+# which wins over env_file: the keys go in .env, which compose substitutes.
+cp keys.env .env
+rm -f docker-compose.override.yml
+docker compose down -v >/dev/null 2>&1 || true   # a fresh Langfuse, initialised with these keys
 docker compose up -d
 for i in $(seq 1 120); do
-  curl -sf localhost:3000/api/public/health >/dev/null && { echo "langfuse up"; exit 0; }
+  if curl -sf localhost:3000/api/public/health >/dev/null; then
+    # Up is not enough: the project and its keys must exist.
+    . ./keys.env
+    for j in $(seq 1 60); do
+      code=$(curl -s -o /dev/null -w "%{http_code}" -u "$LANGFUSE_INIT_PROJECT_PUBLIC_KEY:$LANGFUSE_INIT_PROJECT_SECRET_KEY" \
+        localhost:3000/api/public/projects)
+      [ "$code" = 200 ] && { echo "langfuse up, keys accepted"; exit 0; }
+      sleep 5
+    done
+    echo "langfuse up but the keys are rejected ($code)"; exit 1
+  fi
   sleep 5
 done
 echo "langfuse did not start"; docker compose ps; exit 1

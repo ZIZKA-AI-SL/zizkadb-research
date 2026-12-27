@@ -88,6 +88,7 @@ resume() {
   git -C "$HOME_DIR/ZizkaDB" fetch -q origin "$FIXED_REF" 2>/dev/null || git -C "$HOME_DIR/ZizkaDB" fetch -q origin
   git -C "$HOME_DIR/ZizkaDB" -c advice.detachedHead=false checkout -q "$FIXED_REF"
   api
+  cd "$PAPER"
   step "E10 at 10 million events with the fixed chain check and export (about 30 minutes)"
   "$HOME_DIR/venv/bin/python" e10_cost.py --sizes 10000000 --keep --name e10_cost_fixed >> "$LOG" 2>&1 || step "E10 FAILED"
   after_e10
@@ -117,7 +118,8 @@ case "${1:-}" in
     ;;
   resume)
     pkill -f "run.sh _experiments" || true
-    pkill -f "e10_cost.py" || true
+    pkill -f "run.sh _resume" || true
+    pkill -f "e10_cost.py|e10b_search.py|e11_langfuse.py|vm/langfuse.sh" || true
     step "resuming with the fixed chain check, in the background"
     nohup bash "$PAPER/vm/run.sh" _resume >/dev/null 2>&1 &
     step "started. Check with: sudo bash paper2/vm/run.sh status"

@@ -149,7 +149,7 @@ def main():
         res["T4_verification_interface"] = f"openapi not read: {exc}"[:200]
     print(res)
     with OUT.open("w") as f:
-        f.write(json.dumps({"type": "environment", "note": "Langfuse self-hosted v3, docker compose from langfuse/main"}) + "\n")
+        f.write(json.dumps({"type": "environment", "note": "Langfuse self-hosted, docker compose of the pinned v3 release (vm/langfuse.sh LF_VERSION)"}) + "\n")
         f.write(json.dumps(res, default=str) + "\n")
     print("wrote", OUT)
 

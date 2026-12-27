@@ -4,7 +4,12 @@
 set -euo pipefail
 D=/opt/zizkadb-paper/langfuse
 mkdir -p "$D" && cd "$D"
-curl -fsSL https://raw.githubusercontent.com/langfuse/langfuse/main/docker-compose.yml -o docker-compose.yml
+# Pinned to the maintained v3 line. v4 (main) takes traces only as
+# OpenTelemetry events and stores them differently; E11 is written for v3.
+LF_VERSION="${LF_VERSION:-3.227.3}"
+curl -fsSL "https://raw.githubusercontent.com/langfuse/langfuse/v$LF_VERSION/docker-compose.yml" -o docker-compose.yml
+sed -i -E "s#(langfuse/langfuse(-worker)?):3\b#\1:$LF_VERSION#" docker-compose.yml
+grep -E "image: .*langfuse" docker-compose.yml
 if [ ! -f keys.env ]; then
   cat > keys.env <<KEYS
 LANGFUSE_INIT_ORG_ID=paper-org

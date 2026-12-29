@@ -1,6 +1,8 @@
 # Experiments for "An Agent-Native Compliance Database"
 
-Scripts and raw results for the second paper: every core feature of ZizkaDB, tested against the EU AI Act, DORA and GDPR. The first paper's experiments are in [`scripts/paper`](https://github.com/ZIZKA-AI-SL/ZizkaDB/tree/main/scripts/paper) of the ZizkaDB repository.
+Scripts and raw results for the second paper: every core feature of ZizkaDB, tested against the EU AI Act, DORA and GDPR.
+
+**Paper:** Talpur, M. A. A. (2026). *An Agent-Native Compliance Database: Verifiable Records, Erasure and Oversight for AI Agents under the EU AI Act, DORA and GDPR* (Version 1.0). Zenodo. [doi:10.5281/zenodo.25772018](https://doi.org/10.5281/zenodo.25772018). The same scripts and results are archived there as `experiment-kit.zip`. The first paper's experiments are in [`scripts/paper`](https://github.com/ZIZKA-AI-SL/ZizkaDB/tree/main/scripts/paper) of the ZizkaDB repository.
 
 | Script | Experiment | Edition |
 |---|---|---|

@@ -95,7 +95,7 @@ The adversary has write access to the database: an administrator, an attacker wi
 \section{Experiments}
 \label{sec:exp}
 
-\paragraph{Setup.} ZizkaDB 1.1.0 (open source, commit \texttt{973f890}), managed cloud at commit \texttt{33134d6}, Enterprise at commit \texttt{10d3945}; PostgreSQL 16.2 with pgvector, Redis 7.4.12, Python 3.12.13; an Apple M-series laptop with 10 cores and 16\,GB of memory. The scale runs of E3 and E10 used a server: an AWS m7i.2xlarge (8 vCPUs, 32\,GB) in Frankfurt with a gp3 network disk, PostgreSQL 16 with pgvector and Redis 7 in containers, Python 3.14.4, one API process, and ZizkaDB at commit \texttt{caec1c7} (release 1.1.0 with the fixes of Section~\ref{sec:defects} found until then) to fill the record, and \texttt{e069199} (with the chain-check fix) to measure it at ten million events. Each experiment used a fresh database and the public REST API, except where stated: attacks are made in the database, as the adversary would, and the trusted-timestamp pass is run on demand with the server's own code and a local RFC~3161 authority. Every number below is in a result file produced by a script in the repository~\cite{scripts}.
+\paragraph{Setup.} ZizkaDB 1.1.0 (open source, commit \texttt{973f890}), managed cloud at commit \texttt{33134d6}, Enterprise at commit \texttt{10d3945}; PostgreSQL 16.2 with pgvector, Redis 7.4.12, Python 3.12.13; an Apple M-series laptop with 10 cores and 16\,GB of memory. The scale runs of E3 and E10 used a server: an AWS m7i.2xlarge (8 vCPUs, 32\,GB) in Frankfurt with a gp3 network disk, PostgreSQL 16 with pgvector and Redis 7 in containers, Python 3.14.4, one API process, and ZizkaDB at commit \texttt{caec1c7} (release 1.1.0 with the fixes of Section~\ref{sec:defects} found until then) to fill the record, and \texttt{e069199} (with the chain-check fix) to measure it at ten million events. Each experiment used a fresh database and the public REST API, except where stated: attacks are made in the database, as the adversary would, and the trusted-timestamp pass is run on demand with the server's own code and a local RFC~3161 authority. Every number below is in a result file produced by a script in the experiment kit~\cite{scripts}.
 
 \subsection{E1: rewriting history with database access}
 \label{sec:e1}
@@ -351,7 +351,7 @@ Records of what AI agents did are becoming evidence in front of regulators and c
 \begin{thebibliography}{99}
 \bibitem{paper1} M.~A.~A.~Talpur. Tamper-evident causal records for LLM agents: reconciling audit logging with the right to erasure. Zenodo, December 2026. \href{https://doi.org/10.5281/zenodo.25532384}{doi:10.5281/zenodo.25532384}.
 \bibitem{zizkadb} ZizkaDB. \url{https://github.com/ZIZKA-AI-SL/ZizkaDB}, release 1.1.0, December 2026.
-\bibitem{scripts} Experiment scripts and raw results for this paper: \url{https://github.com/ZIZKA-AI-SL/zizkadb-research/tree/main/paper2}.
+\bibitem{scripts} Experiment scripts and raw results for this paper: \url{https://github.com/ZIZKA-AI-SL/zizkadb-research/tree/main/paper2}, also archived as \texttt{experiment-kit.zip} with this paper on Zenodo.
 \bibitem{pgvbench} ZIZKA AI. Why we removed Qdrant for pgvector: benchmark on 200,000 OpenAI ada-002 embeddings, December 2026.
 \bibitem{aiact} Regulation (EU) 2024/1689 (Artificial Intelligence Act). OJ L, 12 July 2024.
 \bibitem{dora} Regulation (EU) 2022/2554 on digital operational resilience for the financial sector (DORA). OJ L 333, 27 December 2022.
